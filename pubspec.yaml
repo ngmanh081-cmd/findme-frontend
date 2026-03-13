@@ -15,7 +15,9 @@ dependencies:
   http: ^1.1.0 
 
   # Thư viện hỗ trợ quản lý trạng thái hoặc định dạng tiền tệ (tùy chọn thêm)
+  image_picker: ^1.2.1
   intl: ^0.18.1
+  shared_preferences: ^2.5.4
 
 dev_dependencies:
   flutter_test:
