@@ -13,6 +13,9 @@ class HomeTab extends StatefulWidget {
 }
 
 class _HomeTabState extends State<HomeTab> {
+  // 🚀 NHỚ ĐỔI IP NÀY NẾU CHẠY TRÊN MÁY ẢO/ĐIỆN THOẠI THẬT
+  final String baseUrl = 'http://127.0.0.1:8000'; 
+
   String _selectedGenderFilter = 'Tất cả';
   bool _isLoading = true;
   
@@ -35,7 +38,7 @@ class _HomeTabState extends State<HomeTab> {
 
       // 1. Lấy thông tin bản thân
       final myRes = await http.get(
-        Uri.parse('http://127.0.0.1:8000/api/profiles/me'),
+        Uri.parse('$baseUrl/api/profiles/me'),
         headers: {'Authorization': 'Bearer $userToken'},
       );
       if (myRes.statusCode == 200) {
@@ -47,7 +50,7 @@ class _HomeTabState extends State<HomeTab> {
       // 2. Lấy danh sách toàn bộ hồ sơ
       final timestamp = DateTime.now().millisecondsSinceEpoch;
       final profilesRes = await http.get(
-        Uri.parse('http://127.0.0.1:8000/api/profiles?limit=100&t=$timestamp'),
+        Uri.parse('$baseUrl/api/profiles?limit=100&t=$timestamp'),
         headers: {'Authorization': 'Bearer $userToken'}, 
       );
       
@@ -86,16 +89,34 @@ class _HomeTabState extends State<HomeTab> {
     }).toList();
   }
 
-  Widget _buildAvatar(String? base64String) {
-    if (base64String == null || base64String.isEmpty) {
+  // 🚀 ĐÃ SỬA: Xử lý cả Base64 cũ và Link URL mới
+  Widget _buildAvatar(String? imageSource) {
+    if (imageSource == null || imageSource.isEmpty) {
       return Container(color: Colors.grey[200], child: const Icon(Icons.person, size: 80, color: Colors.grey));
     }
-    try {
-      final pureBase64 = base64String.split(',').last;
-      final Uint8List bytes = base64Decode(pureBase64);
-      return Image.memory(bytes, fit: BoxFit.cover, width: double.infinity, height: double.infinity);
-    } catch (e) {
-      return Container(color: Colors.grey[200], child: const Icon(Icons.broken_image, size: 80, color: Colors.grey));
+    
+    // Nếu là Base64 cũ (bắt đầu bằng data:image...)
+    if (imageSource.startsWith('data:image')) {
+      try {
+        final pureBase64 = imageSource.split(',').last;
+        final Uint8List bytes = base64Decode(pureBase64);
+        return Image.memory(bytes, fit: BoxFit.cover, width: double.infinity, height: double.infinity);
+      } catch (e) {
+        return Container(color: Colors.grey[200], child: const Icon(Icons.broken_image, size: 80, color: Colors.grey));
+      }
+    } 
+    // Nếu là đường dẫn mạng mới tải lên qua Multer (/uploads/...)
+    else {
+      String fullUrl = imageSource.startsWith('http') ? imageSource : '$baseUrl$imageSource';
+      return Image.network(
+        fullUrl, 
+        fit: BoxFit.cover, 
+        width: double.infinity, 
+        height: double.infinity,
+        errorBuilder: (context, error, stackTrace) {
+           return Container(color: Colors.grey[200], child: const Icon(Icons.broken_image, size: 80, color: Colors.grey));
+        },
+      );
     }
   }
 
@@ -112,7 +133,6 @@ class _HomeTabState extends State<HomeTab> {
     return Scaffold(
       backgroundColor: Colors.grey[100],
       appBar: AppBar(
-        // 🚀 ĐÃ ĐỔI TITLE THÀNH FindMe
         title: const Text("FindMe", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 24, letterSpacing: 1.2)),
         centerTitle: true,
         bottom: PreferredSize(

@@ -4,39 +4,167 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:typed_data'; 
 import 'screens/chat_screen.dart'; 
+import '../widgets/review_dialog.dart';
 
-class ProfileDetailScreen extends StatelessWidget {
+class ProfileDetailScreen extends StatefulWidget {
   final dynamic profile;
 
   const ProfileDetailScreen({super.key, required this.profile});
 
-  Widget _buildBase64Image(String? base64String, {BoxFit fit = BoxFit.cover}) {
-    if (base64String == null || base64String.isEmpty) {
-      return Container(color: Colors.grey[200], child: const Icon(Icons.person, size: 80, color: Colors.grey));
-    }
+  @override
+  State<ProfileDetailScreen> createState() => _ProfileDetailScreenState();
+}
+
+class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
+  final String baseUrl = 'http://127.0.0.1:8000';
+  
+  Map<String, dynamic>? _reviewSummary;
+  List<dynamic> _reviews = [];
+  bool _isLoadingReviews = true;
+
+  List<dynamic> _services = [];
+  bool _isLoadingServices = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchReviews();
+    _fetchServices(); 
+  }
+
+  Future<void> _fetchServices() async {
+    setState(() => _isLoadingServices = true);
     try {
-      final pureBase64 = base64String.split(',').last;
-      final Uint8List bytes = base64Decode(pureBase64);
-      return Image.memory(bytes, fit: fit, width: double.infinity, height: double.infinity);
+      final res = await http.get(Uri.parse('$baseUrl/api/profiles/${widget.profile['UserID']}/services'));
+      if (res.statusCode == 200) {
+        if (mounted) setState(() => _services = json.decode(res.body));
+      }
     } catch (e) {
-      return Container(color: Colors.grey[200], child: const Icon(Icons.broken_image, size: 80, color: Colors.grey));
+      debugPrint("Lỗi tải services: $e");
+    } finally {
+      if (mounted) setState(() => _isLoadingServices = false);
     }
   }
 
-  // ==========================================
-  // HÀM 1: GỌI API THANH TOÁN
-  // ==========================================
-// ==========================================
-  // HÀM 1: GỌI API GỬI YÊU CẦU THUÊ
-  // ==========================================
+  Future<void> _fetchReviews() async {
+    setState(() => _isLoadingReviews = true);
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/api/profiles/${widget.profile['UserID']}/reviews'),
+      );
+
+      if (res.statusCode == 200) {
+        final data = json.decode(res.body);
+        if (mounted) {
+          setState(() {
+            _reviewSummary = data['summary'];
+            _reviews = data['reviews'] ?? [];
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint("Lỗi tải đánh giá: $e");
+    } finally {
+      if (mounted) setState(() => _isLoadingReviews = false);
+    }
+  }
+
+  void _showReportDialog() {
+    String selectedReason = 'Tài khoản giả mạo';
+    final TextEditingController descCtrl = TextEditingController();
+    bool isReporting = false;
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: const Text("Báo cáo vi phạm", style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text("Lý do báo cáo:"),
+                    DropdownButtonFormField<String>(
+                      value: selectedReason,
+                      isExpanded: true,
+                      items: ['Tài khoản giả mạo', 'Hành vi quấy rối', 'Lừa đảo', 'Ảnh đại diện không hợp lệ', 'Khác']
+                          .map((r) => DropdownMenuItem(value: r, child: Text(r))).toList(),
+                      onChanged: (val) => setState(() => selectedReason = val!),
+                    ),
+                    const SizedBox(height: 15),
+                    TextField(
+                      controller: descCtrl,
+                      maxLines: 3,
+                      decoration: InputDecoration(
+                        hintText: 'Mô tả chi tiết (Tùy chọn)...',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    )
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isReporting ? null : () => Navigator.pop(dialogContext),
+                  child: const Text("Hủy", style: TextStyle(color: Colors.grey)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+                  onPressed: isReporting ? null : () async {
+                    setState(() => isReporting = true);
+                    try {
+                      final prefs = await SharedPreferences.getInstance();
+                      final token = prefs.getString('user_token');
+                      
+                      final res = await http.post(
+                        Uri.parse('$baseUrl/api/reports'),
+                        headers: {
+                          'Authorization': 'Bearer $token',
+                          'Content-Type': 'application/json'
+                        },
+                        body: json.encode({
+                          "ReportedUserID": widget.profile['UserID'],
+                          "Reason": selectedReason,
+                          "Description": descCtrl.text.trim()
+                        }),
+                      );
+                      
+                      if (!context.mounted) return;
+                      Navigator.pop(dialogContext);
+                      
+                      if (res.statusCode == 201) {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Đã gửi báo cáo thành công!"), backgroundColor: Colors.green));
+                      } else {
+                        final data = json.decode(res.body);
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(data['detail'] ?? "Lỗi gửi báo cáo"), backgroundColor: Colors.red));
+                      }
+                    } catch (e) {
+                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Lỗi hệ thống!"), backgroundColor: Colors.red));
+                    }
+                  },
+                  child: isReporting 
+                    ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                    : const Text("GỬI", style: TextStyle(color: Colors.white)),
+                )
+              ],
+            );
+          }
+        );
+      }
+    );
+  }
+
   Future<void> _processPayment(BuildContext context, int targetUserId, int hours) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('user_token');
       
       final res = await http.post(
-        // 🚀 SỬA ĐÚNG DÒNG NÀY: Thêm /request vào đuôi URL
-        Uri.parse('http://127.0.0.1:8000/api/rent/request'), 
+        Uri.parse('$baseUrl/api/rent/request'), 
         headers: {
           'Authorization': 'Bearer $token',
           'Content-Type': 'application/json'
@@ -46,8 +174,6 @@ class ProfileDetailScreen extends StatelessWidget {
           "Hours": hours
         }),
       );
-
-  
 
       final data = json.decode(res.body);
 
@@ -65,12 +191,12 @@ class ProfileDetailScreen extends StatelessWidget {
     }
   }
 
-  // ==========================================
-  // HÀM 2: HIỂN THỊ POPUP CHỌN SỐ GIỜ
-  // ==========================================
-  void _showRentDialog(BuildContext context) {
+  // 🚀 ĐÃ SỬA: Chỉ chấp nhận thuê từ Menu dịch vụ
+  void _showRentDialog(BuildContext context, {required Map<String, dynamic> service}) {
     int hours = 1;
-    final int pricePerHour = (profile['PricePerHour'] ?? 0).toInt();
+    
+    final int pricePerHour = (service['CustomPricePerHour'] ?? 0).toInt();
+    final String titleName = "THUÊ: ${service['CategoryName'].toString().toUpperCase()}";
 
     showModalBottomSheet(
       context: context,
@@ -85,7 +211,7 @@ class ProfileDetailScreen extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text("XÁC NHẬN THUÊ", style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.lightBlue)),
+                  Text(titleName, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.lightBlue), textAlign: TextAlign.center),
                   const SizedBox(height: 25),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -132,8 +258,8 @@ class ProfileDetailScreen extends StatelessWidget {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
                       ),
                       onPressed: () {
-                        Navigator.pop(sheetContext); // Đóng popup
-                        _processPayment(context, profile['UserID'], hours); // Chạy API
+                        Navigator.pop(sheetContext); 
+                        _processPayment(context, widget.profile['UserID'], hours); 
                       },
                       child: const Text("XÁC NHẬN THANH TOÁN", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
                     ),
@@ -148,16 +274,44 @@ class ProfileDetailScreen extends StatelessWidget {
     );
   }
 
+  Widget _buildImage(String? imageSource, {BoxFit fit = BoxFit.cover}) {
+    if (imageSource == null || imageSource.isEmpty) {
+      return Container(color: Colors.grey[200], child: const Icon(Icons.person, size: 80, color: Colors.grey));
+    }
+    
+    if (imageSource.startsWith('data:image')) {
+      try {
+        String pureBase64 = imageSource.split(',').last;
+        while (pureBase64.length % 4 != 0) {
+          pureBase64 += '=';
+        }
+        final Uint8List bytes = base64Decode(pureBase64);
+        return Image.memory(bytes, fit: fit, width: double.infinity, height: double.infinity);
+      } catch (e) {
+        return Container(color: Colors.grey[200], child: const Icon(Icons.broken_image, size: 80, color: Colors.grey));
+      }
+    } else {
+      String fullUrl = imageSource.startsWith('http') ? imageSource : '$baseUrl$imageSource';
+      return Image.network(
+        fullUrl, 
+        fit: fit, 
+        width: double.infinity, 
+        height: double.infinity,
+        errorBuilder: (context, error, stackTrace) => Container(color: Colors.grey[200], child: const Icon(Icons.broken_image, size: 80, color: Colors.grey))
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     List<String> hobbies = [];
     List<String> gallery = [];
     try {
-      if (profile['Hobbies'] != null && profile['Hobbies'] != '[]') {
-        hobbies = List<String>.from(json.decode(profile['Hobbies']));
+      if (widget.profile['Hobbies'] != null && widget.profile['Hobbies'] != '[]') {
+        hobbies = List<String>.from(json.decode(widget.profile['Hobbies']));
       }
-      if (profile['ImageGallery'] != null && profile['ImageGallery'] != '[]') {
-        gallery = List<String>.from(json.decode(profile['ImageGallery']));
+      if (widget.profile['ImageGallery'] != null && widget.profile['ImageGallery'] != '[]') {
+        gallery = List<String>.from(json.decode(widget.profile['ImageGallery']));
       }
     } catch (e) {
       debugPrint("Lỗi parse JSON: $e");
@@ -177,6 +331,16 @@ class ProfileDetailScreen extends StatelessWidget {
             onPressed: () => Navigator.pop(context),
           ),
         ),
+        actions: [
+          Container(
+            margin: const EdgeInsets.all(8),
+            decoration: const BoxDecoration(color: Colors.black45, shape: BoxShape.circle),
+            child: IconButton(
+              icon: const Icon(Icons.flag_rounded, color: Colors.redAccent),
+              onPressed: _showReportDialog,
+            ),
+          )
+        ],
       ),
       body: SingleChildScrollView(
         child: Column(
@@ -185,7 +349,7 @@ class ProfileDetailScreen extends StatelessWidget {
             SizedBox(
               height: MediaQuery.of(context).size.height * 0.45,
               width: double.infinity,
-              child: _buildBase64Image(profile['Avatar']),
+              child: _buildImage(widget.profile['Avatar']),
             ),
             Transform.translate(
               offset: const Offset(0, -30),
@@ -198,22 +362,79 @@ class ProfileDetailScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // 🚀 ĐÃ XÓA GIÁ GỐC, CHỈ ĐỂ LẠI TAG GIỚI TÍNH
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text("${profile['PricePerHour']}đ / giờ", style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: Colors.lightBlue)),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                           decoration: BoxDecoration(color: Colors.lightBlue[50], borderRadius: BorderRadius.circular(20)),
-                          child: Text(profile['Gender'] ?? 'Khác', style: const TextStyle(color: Colors.lightBlue, fontWeight: FontWeight.bold, fontSize: 16)),
+                          child: Text(widget.profile['Gender'] ?? 'Khác', style: const TextStyle(color: Colors.lightBlue, fontWeight: FontWeight.bold, fontSize: 16)),
                         )
                       ],
                     ),
                     const SizedBox(height: 25),
                     const Text("Giới thiệu", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 10),
-                    Text(profile['Bio'] ?? "Người dùng này khá kiệm lời...", style: const TextStyle(fontSize: 15, height: 1.6, color: Colors.black87)),
+                    Text(widget.profile['Bio'] ?? "Người dùng này khá kiệm lời...", style: const TextStyle(fontSize: 15, height: 1.6, color: Colors.black87)),
+                    
                     const SizedBox(height: 25),
+
+                    const Text("Dịch vụ cung cấp", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 10),
+
+                    if (_isLoadingServices)
+                      const Center(child: CircularProgressIndicator(color: Colors.lightBlue))
+                    else if (_services.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(color: Colors.grey[100], borderRadius: BorderRadius.circular(12)),
+                        child: const Text("Người dùng này chưa thiết lập dịch vụ cụ thể nào.", style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic)),
+                      )
+                    else 
+                      ListView.builder(
+                        padding: EdgeInsets.zero,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: _services.length,
+                        itemBuilder: (context, index) {
+                          final s = _services[index];
+                          return Card(
+                            elevation: 1,
+                            margin: const EdgeInsets.only(bottom: 8),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            child: ListTile(
+                              leading: const CircleAvatar(
+                                backgroundColor: Colors.greenAccent,
+                                child: Icon(Icons.check_circle, color: Colors.white),
+                              ),
+                              title: Text(s['CategoryName'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
+                              subtitle: Text(
+                                s['Description'] != null && s['Description'].toString().isNotEmpty 
+                                  ? s['Description'] 
+                                  : 'Không có ghi chú thêm'
+                              ),
+                              trailing: ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.redAccent,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
+                                ),
+                                onPressed: () => _showRentDialog(context, service: s),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text("${s['CustomPricePerHour']} đ/h", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                                    const Text("THUÊ", style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                      ),
+                    const SizedBox(height: 25),
+
                     if (hobbies.isNotEmpty) ...[
                       const Text("Sở thích", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 10),
@@ -228,10 +449,12 @@ class ProfileDetailScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 25),
                     ],
+                    
                     if (gallery.isNotEmpty) ...[
                       const Text("Album ảnh", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 15),
                       GridView.builder(
+                        padding: EdgeInsets.zero,
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -239,9 +462,99 @@ class ProfileDetailScreen extends StatelessWidget {
                         ),
                         itemCount: gallery.length,
                         itemBuilder: (context, i) {
-                          return ClipRRect(borderRadius: BorderRadius.circular(16), child: _buildBase64Image(gallery[i]));
+                          return ClipRRect(borderRadius: BorderRadius.circular(16), child: _buildImage(gallery[i]));
                         },
                       ),
+                      const SizedBox(height: 30),
+                    ],
+
+                    const Divider(thickness: 1, height: 40),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text("Đánh giá & Nhận xét", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                        TextButton(
+                          onPressed: () async {
+                            final bool? success = await showDialog<bool>(
+                              context: context,
+                              builder: (context) => ReviewDialog(revieweeId: widget.profile['UserID']),
+                            );
+                            if (success == true) _fetchReviews(); 
+                          },
+                          child: const Text("Viết đánh giá", style: TextStyle(fontWeight: FontWeight.bold)),
+                        )
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    
+                    if (_isLoadingReviews)
+                      const Center(child: CircularProgressIndicator())
+                    else if (_reviewSummary == null || _reviewSummary!['TotalReviews'] == 0)
+                      Container(
+                        padding: const EdgeInsets.all(20),
+                        width: double.infinity,
+                        decoration: BoxDecoration(color: Colors.grey[100], borderRadius: BorderRadius.circular(15)),
+                        child: const Text("Chưa có đánh giá nào.", textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
+                      )
+                    else ...[
+                      Row(
+                        children: [
+                          const Icon(Icons.star, color: Colors.amber, size: 32),
+                          const SizedBox(width: 8),
+                          Text(
+                            (_reviewSummary!['AverageRating'] as double).toStringAsFixed(1), 
+                            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)
+                          ),
+                          const SizedBox(width: 8),
+                          Text("(${_reviewSummary!['TotalReviews']} đánh giá)", style: const TextStyle(color: Colors.grey, fontSize: 16))
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      ListView.builder(
+                        padding: EdgeInsets.zero,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: _reviews.length,
+                        itemBuilder: (context, index) {
+                          final review = _reviews[index];
+                          return Card(
+                            elevation: 0,
+                            color: Colors.grey[50],
+                            margin: const EdgeInsets.only(bottom: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12.0),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 18,
+                                        backgroundColor: Colors.grey[300],
+                                        child: ClipOval(child: _buildImage(review['ReviewerAvatar'], fit: BoxFit.cover)),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Text(review['ReviewerName'] ?? "Người dùng", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                                      const Spacer(),
+                                      Row(
+                                        children: List.generate(5, (i) => Icon(
+                                          i < review['Rating'] ? Icons.star : Icons.star_border, 
+                                          color: Colors.amber, size: 16
+                                        )),
+                                      )
+                                    ],
+                                  ),
+                                  if (review['Comment'] != null && review['Comment'].toString().isNotEmpty) ...[
+                                    const SizedBox(height: 10),
+                                    Text(review['Comment'], style: const TextStyle(color: Colors.black87, height: 1.4)),
+                                  ]
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      )
                     ]
                   ],
                 ),
@@ -250,6 +563,7 @@ class ProfileDetailScreen extends StatelessWidget {
           ],
         ),
       ),
+      // 🚀 ĐÃ SỬA: Thay thế bằng 1 nút Nhắn tin full-size cực đẹp
       bottomNavigationBar: Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
@@ -258,36 +572,20 @@ class ProfileDetailScreen extends StatelessWidget {
         ),
         child: SafeArea(
           child: SizedBox(
+            width: double.infinity,
             height: 55,
-            child: Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () {
-                      Navigator.push(context, MaterialPageRoute(
-                          builder: (context) => ChatScreen(partnerId: profile['UserID'], partnerName: "Người dùng #${profile['UserID']}"),
-                      ));
-                    },
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: Colors.lightBlue, width: 2),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                    ),
-                    child: const Icon(Icons.chat_bubble_outline, color: Colors.lightBlue),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  flex: 2,
-                  child: ElevatedButton(
-                    onPressed: () => _showRentDialog(context), // 🚀 GỌI POPUP Ở ĐÂY
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.lightBlue,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                    ),
-                    child: const Text("THUÊ NGAY", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
-                  ),
-                ),
-              ],
+            child: ElevatedButton.icon(
+              onPressed: () {
+                Navigator.push(context, MaterialPageRoute(
+                    builder: (context) => ChatScreen(partnerId: widget.profile['UserID'], partnerName: "Người dùng #${widget.profile['UserID']}"),
+                ));
+              },
+              icon: const Icon(Icons.chat_bubble_outline, color: Colors.white),
+              label: const Text("NHẮN TIN NGAY", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16, letterSpacing: 1.1)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.lightBlue,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
             ),
           ),
         ),

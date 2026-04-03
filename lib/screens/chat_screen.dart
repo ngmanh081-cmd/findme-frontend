@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'dart:async';
+// 🚀 THÊM THƯ VIỆN SOCKET
+import 'package:socket_io_client/socket_io_client.dart' as IO;
 
 class ChatScreen extends StatefulWidget {
   final int partnerId;
@@ -15,43 +16,105 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> {
+  // 🚀 NHỚ ĐỔI IP NÀY CHO KHỚP
+  final String baseUrl = 'http://127.0.0.1:8000'; 
+  
   final TextEditingController _msgCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
   List<dynamic> _messages = [];
-  Timer? _timer; // Dùng để tự động refresh tin nhắn mới
+  
+  IO.Socket? socket; // Khai báo biến socket
+  int? myUserId; // ID của bản thân
 
   @override
   void initState() {
     super.initState();
-    _fetchMessages();
-    // Tự động load lại tin nhắn mỗi 3 giây
-    _timer = Timer.periodic(const Duration(seconds: 3), (timer) => _fetchMessages(silent: true));
+    _initChat();
+  }
+
+  // Khởi tạo các thứ cần thiết khi mở màn hình
+  Future<void> _initChat() async {
+    await _fetchMessages(); // 1. Tải tin nhắn cũ bằng API như bình thường
+    await _connectSocket(); // 2. Bật kết nối Socket để chờ hứng tin nhắn mới
+  }
+
+  // 🚀 HÀM KẾT NỐI SOCKET VÀ LẮNG NGHE TIN NHẮN
+  Future<void> _connectSocket() async {
+    final prefs = await SharedPreferences.getInstance();
+    
+    // Lấy UserID từ JWT Token đã lưu (giả sử bạn có lưu, nếu không thì lấy tạm qua API /me)
+    final token = prefs.getString('user_token');
+    if (token == null) return;
+
+    // Giải mã tạm payload JWT trong Flutter để lấy UserID
+    try {
+      final parts = token.split('.');
+      if (parts.length == 3) {
+        final payload = json.decode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+        myUserId = payload['UserID'];
+      }
+    } catch (e) {
+      debugPrint("Không lấy được UserID từ token");
+    }
+
+    // Kết nối tới server
+    socket = IO.io(baseUrl, IO.OptionBuilder()
+        .setTransports(['websocket']) // Bắt buộc dùng websocket để real-time
+        .disableAutoConnect()
+        .build());
+
+    socket!.connect();
+
+    socket!.onConnect((_) {
+      debugPrint("✅ Đã kết nối Socket.IO: ${socket!.id}");
+      if (myUserId != null) {
+        // Gửi mã thẻ (UserID) lên server để báo danh
+        socket!.emit('user_connected', myUserId);
+      }
+    });
+
+    // 🚀 LẮNG NGHE TIN NHẮN TỪ SERVER BẮN SANG
+    socket!.on('receive_message', (newMessage) {
+      debugPrint("📬 Có tin nhắn mới bay tới: $newMessage");
+      
+      // Nếu tin nhắn này do đúng người đối tác đang chat gửi tới thì mới hiển thị lên
+      if (newMessage['SenderID'] == widget.partnerId) {
+        if (mounted) {
+          setState(() {
+            _messages.add(newMessage);
+          });
+          _scrollToBottom();
+        }
+      }
+    });
+
+    socket!.onDisconnect((_) => debugPrint("❌ Mất kết nối Socket"));
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    socket?.disconnect(); // Ngắt kết nối khi thoát khỏi màn hình chat
+    socket?.dispose();
     _msgCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _fetchMessages({bool silent = false}) async {
+  // Hàm tải tin nhắn cũ ban đầu (Chỉ chạy 1 lần lúc mở)
+  Future<void> _fetchMessages() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('user_token');
       final res = await http.get(
-        Uri.parse('http://127.0.0.1:8000/api/messages/${widget.partnerId}'),
+        Uri.parse('$baseUrl/api/messages/${widget.partnerId}'),
         headers: {'Authorization': 'Bearer $token'},
       );
 
       if (res.statusCode == 200) {
-        final List<dynamic> newMessages = json.decode(res.body);
-        if (newMessages.length != _messages.length) {
-          if (mounted) {
-            setState(() => _messages = newMessages);
-            _scrollToBottom();
-          }
+        final List<dynamic> oldMessages = json.decode(res.body);
+        if (mounted) {
+          setState(() => _messages = oldMessages);
+          _scrollToBottom();
         }
       }
     } catch (e) {
@@ -63,13 +126,29 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_msgCtrl.text.trim().isEmpty) return;
     
     final text = _msgCtrl.text.trim();
-    _msgCtrl.clear(); // Xóa khung nhập ngay lập tức cho mượt
+    _msgCtrl.clear(); 
 
+    // Đẩy tạm tin nhắn lên màn hình (như Facebook) để tạo cảm giác nhanh
+    // (Bởi vì API xử lý sẽ tốn thời gian một chút xíu)
+    final tempMessage = {
+      "SenderID": myUserId ?? 0, 
+      "ReceiverID": widget.partnerId,
+      "Content": text,
+      "IsTemp": true // Đánh dấu đây là tin ảo chưa lên server
+    };
+    
+    setState(() {
+      _messages.add(tempMessage);
+    });
+    _scrollToBottom();
+
+    // Thực sự gửi lên Backend qua API POST (để lưu vào SQL)
     try {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('user_token');
-      await http.post(
-        Uri.parse('http://127.0.0.1:8000/api/messages'),
+      
+      final res = await http.post(
+        Uri.parse('$baseUrl/api/messages'),
         headers: {
           'Authorization': 'Bearer $token',
           'Content-Type': 'application/json'
@@ -79,16 +158,27 @@ class _ChatScreenState extends State<ChatScreen> {
           "Content": text
         }),
       );
-      _fetchMessages(); // Tải lại tin nhắn sau khi gửi
+      
+      // Nếu Backend lưu thành công, nó sẽ trả về thông tin tin nhắn có MessageID thật.
+      // (Ta có thể update lại, nhưng vì hiển thị giống nhau nên không cần thiết, cứ để nguyên tin tạm cũng được)
+      if (res.statusCode != 201) {
+         debugPrint("Gửi tin nhắn bị lỗi server từ chối");
+         // Tùy chọn: Xóa tin nhắn tạm màu đỏ đi nếu server lỗi
+      }
+
     } catch (e) {
-      debugPrint("Lỗi gửi: $e");
+      debugPrint("Lỗi gửi tin: $e");
     }
   }
 
   void _scrollToBottom() {
     Future.delayed(const Duration(milliseconds: 100), () {
       if (_scrollCtrl.hasClients) {
-        _scrollCtrl.animateTo(_scrollCtrl.position.maxScrollExtent, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+        _scrollCtrl.animateTo(
+          _scrollCtrl.position.maxScrollExtent, 
+          duration: const Duration(milliseconds: 300), 
+          curve: Curves.easeOut
+        );
       }
     });
   }
@@ -111,7 +201,7 @@ class _ChatScreenState extends State<ChatScreen> {
               itemCount: _messages.length,
               itemBuilder: (context, index) {
                 final msg = _messages[index];
-                final isMe = msg['ReceiverID'] == widget.partnerId; // Nếu người nhận là partner -> mình là người gửi
+                final isMe = msg['ReceiverID'] == widget.partnerId; // Nếu nhận là đối tác -> mình là người gửi
 
                 return Align(
                   alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
@@ -129,7 +219,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, 2))],
                     ),
                     child: Text(
-                      msg['Content'], 
+                      msg['Content'] ?? "", 
                       style: TextStyle(color: isMe ? Colors.white : Colors.black87, fontSize: 16),
                     ),
                   ),
@@ -155,6 +245,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         filled: true,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                       ),
+                      onSubmitted: (_) => _sendMessage(), // Hỗ trợ bấm phím Enter trên bàn phím để gửi
                     ),
                   ),
                   const SizedBox(width: 8),

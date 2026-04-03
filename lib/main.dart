@@ -251,7 +251,7 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
       final response = await http.post(
         Uri.parse('http://127.0.0.1:8000/api/login'),
         headers: {'Content-Type': 'application/json'},
-        body: json.encode({"Email": _emailCtrl.text, "Password": _passCtrl.text}),
+        body: json.encode({"Email": _emailCtrl.text.trim(), "Password": _passCtrl.text.trim()}),
       );
 
       if (response.statusCode == 200) {
@@ -269,12 +269,30 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
           Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const MainDashboard()));
         }
       } else {
+        // 🚀 ĐÃ SỬA: ĐỌC LỖI TỪ BACKEND GỬI VỀ
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Sai tài khoản hoặc mật khẩu")));
+        
+        String errorMessage = "Sai tài khoản hoặc mật khẩu"; // Mặc định
+        try {
+          final errorData = json.decode(response.body);
+          if (errorData['detail'] != null) {
+            errorMessage = errorData['detail'];
+          }
+        } catch (e) {
+          debugPrint("Không parse được lỗi: $e");
+        }
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(errorMessage, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            backgroundColor: Colors.redAccent,
+            duration: const Duration(seconds: 4), // Hiển thị lâu hơn 1 chút để user kịp đọc
+          )
+        );
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Lỗi kết nối máy chủ")));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Lỗi kết nối máy chủ"), backgroundColor: Colors.red));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -328,7 +346,7 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
                     ),
                     child: _isLoading 
-                        ? const CircularProgressIndicator(color: Colors.white)
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                         : const Text("ĐĂNG NHẬP", style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
                   ),
                 ),
@@ -361,7 +379,6 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
     );
   }
 }
-
 // ==========================================
 // MÀN HÌNH ĐĂNG KÝ
 // ==========================================

@@ -3,6 +3,9 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
+// Đừng quên import file ReviewDialog mà bạn đã tạo
+import '../widgets/review_dialog.dart'; 
+
 class AppointmentsTab extends StatefulWidget {
   const AppointmentsTab({super.key});
 
@@ -11,6 +14,9 @@ class AppointmentsTab extends StatefulWidget {
 }
 
 class _AppointmentsTabState extends State<AppointmentsTab> {
+  // 🚀 ĐỔI IP Ở ĐÂY NẾU CẦN
+  final String baseUrl = 'http://127.0.0.1:8000';
+  
   List<dynamic> _requests = [];
   bool _isLoading = true;
 
@@ -28,7 +34,7 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
       final token = prefs.getString('user_token');
 
       final res = await http.get(
-        Uri.parse('http://127.0.0.1:8000/api/rent/my-requests'),
+        Uri.parse('$baseUrl/api/rent/my-requests'),
         headers: {'Authorization': 'Bearer $token'},
       );
 
@@ -49,7 +55,7 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
       final token = prefs.getString('user_token');
       
       final res = await http.post(
-        Uri.parse('http://127.0.0.1:8000/api/rent/$endpoint/$requestId'),
+        Uri.parse('$baseUrl/api/rent/$endpoint/$requestId'),
         headers: {'Authorization': 'Bearer $token'},
       );
 
@@ -102,15 +108,13 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
                 itemBuilder: (context, index) {
                   final req = _requests[index];
                   
-                  // ĐƯA CÁC BIẾN NÀY VÀO BÊN TRONG ITEM BUILDER
-                  final bool amISender = req['AmISender'] == true; // Dùng cờ hiệu từ Server
+                  final bool amISender = req['AmISender'] == true; 
                   final String partnerName = amISender ? (req['ReceiverName'] ?? 'Người dùng') : (req['SenderName'] ?? 'Người dùng');
-                  final String status = req['Status'];
+                  final int partnerId = amISender ? req['ReceiverID'] : req['SenderID']; // ID của đối tác để gửi review
                   
-                  // Cờ kiểm tra bản thân đã bấm xác nhận gặp chưa
+                  final String status = req['Status'];
                   final bool iHaveMet = amISender ? (req['SenderMet'] == true) : (req['ReceiverMet'] == true);
 
-                  // Logic Hiển thị Status
                   Color statusColor = Colors.grey;
                   String statusText = "";
                   if (status == 'PENDING') {
@@ -188,6 +192,30 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
                               )
                             else
                               const Center(child: Text("Đã xác nhận gặp! Đang chờ đối phương...", style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold)))
+                          ] else if (status == 'COMPLETED') ...[
+                            // 🚀 TÍNH NĂNG MỚI: Nút Đánh Giá khi đã hoàn thành lịch hẹn
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () async {
+                                  // Gọi hộp thoại đánh giá ra
+                                  final bool? reviewSuccess = await showDialog<bool>(
+                                    context: context,
+                                    builder: (context) => ReviewDialog(
+                                      revieweeId: partnerId,
+                                      requestId: req['RequestID'],
+                                    ),
+                                  );
+                                  // (Tùy chọn) Bạn có thể lưu trạng thái đã đánh giá vào DB để ẩn nút này đi nếu muốn.
+                                },
+                                icon: const Icon(Icons.star, color: Colors.amber),
+                                label: const Text("ĐÁNH GIÁ ĐỐI TÁC", style: TextStyle(color: Colors.amber, fontWeight: FontWeight.bold)),
+                                style: OutlinedButton.styleFrom(
+                                  side: const BorderSide(color: Colors.amber, width: 2),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))
+                                ),
+                              ),
+                            )
                           ]
                         ],
                       ),
