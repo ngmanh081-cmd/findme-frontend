@@ -7,6 +7,7 @@ version: 1.0.0+1
 environment:
   sdk: '>=3.0.0 <4.0.0' # Đảm bảo khớp với phiên bản Flutter bạn đã tải
 
+
 dependencies:
   flutter:
     sdk: flutter
@@ -15,10 +16,12 @@ dependencies:
   http: ^1.1.0 
 
   # Thư viện hỗ trợ quản lý trạng thái hoặc định dạng tiền tệ (tùy chọn thêm)
+  http_parser: ^4.1.2
   image_picker: ^1.2.1
   intl: ^0.18.1
   shared_preferences: ^2.5.4
-
+  socket_io_client: ^3.1.4
+  geolocator: ^10.1.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

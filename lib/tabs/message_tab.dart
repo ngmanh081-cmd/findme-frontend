@@ -13,6 +13,9 @@ class MessagesTab extends StatefulWidget {
 }
 
 class _MessagesTabState extends State<MessagesTab> {
+  // Đặt baseUrl ở đây để dễ quản lý và tái sử dụng cho việc nối link ảnh
+  final String baseUrl = 'http://127.0.0.1:8000'; 
+  
   List<dynamic> _inbox = [];
   bool _isLoading = true;
 
@@ -27,13 +30,17 @@ class _MessagesTabState extends State<MessagesTab> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('user_token');
+      
+      // 🚀 FIX 1: Đổi URL thành /api/messages/inbox cho khớp với kiến trúc RESTful mới
       final res = await http.get(
-        Uri.parse('http://127.0.0.1:8000/api/inbox'),
+        Uri.parse('$baseUrl/api/messages/inbox'),
         headers: {'Authorization': 'Bearer $token'},
       );
 
       if (res.statusCode == 200) {
         if (mounted) setState(() => _inbox = json.decode(res.body));
+      } else {
+        debugPrint("Lỗi server trả về: ${res.statusCode} - ${res.body}");
       }
     } catch (e) {
       debugPrint("Lỗi tải inbox: $e");
@@ -42,13 +49,33 @@ class _MessagesTabState extends State<MessagesTab> {
     }
   }
 
-  Widget _buildAvatar(String? base64String) {
-    if (base64String == null || base64String.isEmpty) return const Icon(Icons.person, color: Colors.grey);
-    try {
-      final pureBase64 = base64String.split(',').last;
-      return Image.memory(base64Decode(pureBase64), fit: BoxFit.cover);
-    } catch (e) {
-      return const Icon(Icons.broken_image, color: Colors.grey);
+  // 🚀 FIX 2: Nâng cấp hàm đọc Avatar để tương thích với cả Link Network và Base64
+  Widget _buildAvatar(String? imagePath) {
+    if (imagePath == null || imagePath.isEmpty) {
+      return const Icon(Icons.person, color: Colors.grey, size: 30);
+    }
+
+    // Trường hợp 1: Nếu vẫn là ảnh Base64 cũ
+    if (imagePath.startsWith('data:image')) {
+      try {
+        String pureBase64 = imagePath.split(',').last;
+        while (pureBase64.length % 4 != 0) {
+          pureBase64 += '='; // Bơm thêm dấu = cho đủ chuẩn Base64
+        }
+        return Image.memory(base64Decode(pureBase64), fit: BoxFit.cover);
+      } catch (e) {
+        return const Icon(Icons.broken_image, color: Colors.grey);
+      }
+    } 
+    
+    // Trường hợp 2: Nếu là ảnh Network do Multer trả về (VD: /uploads/avatar.png)
+    else {
+      String fullUrl = imagePath.startsWith('http') ? imagePath : '$baseUrl$imagePath';
+      return Image.network(
+        fullUrl, 
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => const Icon(Icons.broken_image, color: Colors.grey),
+      );
     }
   }
 
@@ -70,6 +97,7 @@ class _MessagesTabState extends State<MessagesTab> {
                     separatorBuilder: (context, index) => const Divider(height: 1),
                     itemBuilder: (context, index) {
                       final chat = _inbox[index];
+                      // Kiểm tra xem tin nhắn có phải do đối tác gửi và chưa đọc không
                       final bool isUnread = chat['IsRead'] == false && chat['SenderID'] == chat['PartnerID'];
 
                       return ListTile(
@@ -77,11 +105,20 @@ class _MessagesTabState extends State<MessagesTab> {
                         leading: CircleAvatar(
                           radius: 25,
                           backgroundColor: Colors.grey[200],
-                          child: ClipOval(child: SizedBox(width: 50, height: 50, child: _buildAvatar(chat['PartnerAvatar']))),
+                          child: ClipOval(
+                            child: SizedBox(
+                              width: 50, 
+                              height: 50, 
+                              child: _buildAvatar(chat['PartnerAvatar'])
+                            )
+                          ),
                         ),
-                        title: Text(chat['PartnerName'] ?? "Người dùng ẩn danh", style: TextStyle(fontWeight: isUnread ? FontWeight.bold : FontWeight.w500)),
+                        title: Text(
+                          chat['PartnerName'] ?? "Người dùng", 
+                          style: TextStyle(fontWeight: isUnread ? FontWeight.bold : FontWeight.w500)
+                        ),
                         subtitle: Text(
-                          chat['Content'], 
+                          chat['Content'] ?? '', 
                           maxLines: 1, 
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: isUnread ? Colors.black87 : Colors.grey),
@@ -96,7 +133,7 @@ class _MessagesTabState extends State<MessagesTab> {
                               partnerId: chat['PartnerID'], 
                               partnerName: chat['PartnerName'] ?? "Người dùng",
                             )),
-                          ).then((_) => _fetchInbox()); // Load lại hộp thư khi quay lại
+                          ).then((_) => _fetchInbox()); // Tải lại hộp thư sau khi thoát màn hình Chat (để mất dấu chấm xanh chưa đọc)
                         },
                       );
                     },

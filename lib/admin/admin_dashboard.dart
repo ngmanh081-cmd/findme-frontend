@@ -8,7 +8,7 @@ import 'dart:typed_data';
 import '../main.dart'; 
 
 // ==========================================
-// TRANG TỔNG QUẢN TRỊ ADMIN (ĐÃ TÍCH HỢP ĐỦ 4 TAB)
+// TRANG TỔNG QUẢN TRỊ ADMIN (ĐÃ TÍCH HỢP ĐỦ 5 TAB)
 // ==========================================
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -20,12 +20,14 @@ class AdminDashboard extends StatefulWidget {
 class _AdminDashboardState extends State<AdminDashboard> {
   int _currentIndex = 0;
 
-  // 🚀 ĐÃ THÊM TAB DOANH THU VÀO ĐÂY
+  // 🚀 ĐÃ THÊM TAB DANH MỤC VÀO ĐÂY (TỔNG CỘNG 6 TAB)
   final List<Widget> _adminScreens = [
     const AdminProfilesTab(),
     const AdminPendingTransactionsTab(),
     const AdminTransactionHistoryTab(),
-    const AdminWalletTab(), // Tab thứ 4: Két sắt
+    const AdminWalletTab(), 
+    const AdminReportsTab(),
+    const AdminCategoriesTab(), // 🚀 Tab thứ 6
   ];
 
   @override
@@ -35,17 +37,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
         onTap: (index) => setState(() => _currentIndex = index),
-        type: BottomNavigationBarType.fixed,
-        backgroundColor: Colors.grey[900], // Nền đen cho Admin
-        selectedItemColor: Colors.redAccent, // Đỏ quyền lực
+        type: BottomNavigationBarType.fixed, 
+        backgroundColor: Colors.grey[900], 
+        selectedItemColor: Colors.redAccent, 
         unselectedItemColor: Colors.grey[500],
-        selectedFontSize: 12, // Giữ font nhỏ để không bị ép chữ
-        unselectedFontSize: 12,
+        selectedFontSize: 10, // Cỡ chữ siêu nhỏ để nhét vừa 6 tab
+        unselectedFontSize: 10,
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.people), label: "Hồ sơ"),
           BottomNavigationBarItem(icon: Icon(Icons.pending_actions), label: "Duyệt GD"),
           BottomNavigationBarItem(icon: Icon(Icons.history), label: "Lịch sử"),
-          BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet), label: "Doanh thu"), // 🚀 NÚT MỚI
+          BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet), label: "Doanh thu"),
+          BottomNavigationBarItem(icon: Icon(Icons.report_problem), label: "Báo cáo"),
+          BottomNavigationBarItem(icon: Icon(Icons.category), label: "Dịch vụ"), // 🚀 Nút mới
         ],
       ),
     );
@@ -63,6 +67,7 @@ class AdminProfilesTab extends StatefulWidget {
 }
 
 class _AdminProfilesTabState extends State<AdminProfilesTab> {
+  final String baseUrl = 'http://127.0.0.1:8000'; // 🚀 Thêm baseUrl để load ảnh Multer
   List<dynamic> _profiles = [];
   bool _isLoading = true;
 
@@ -79,7 +84,7 @@ class _AdminProfilesTabState extends State<AdminProfilesTab> {
       final token = prefs.getString('user_token');
       
       final res = await http.get(
-        Uri.parse('http://127.0.0.1:8000/api/profiles'),
+        Uri.parse('$baseUrl/api/profiles'),
         headers: {'Authorization': 'Bearer $token'},
       );
 
@@ -119,7 +124,7 @@ class _AdminProfilesTabState extends State<AdminProfilesTab> {
       final token = prefs.getString('user_token');
 
       final res = await http.delete(
-        Uri.parse('http://127.0.0.1:8000/api/admin/profiles/$profileId'),
+        Uri.parse('$baseUrl/api/admin/profiles/$profileId'),
         headers: {'Authorization': 'Bearer $token'},
       );
 
@@ -138,20 +143,33 @@ class _AdminProfilesTabState extends State<AdminProfilesTab> {
     }
   }
 
-  Widget _buildThumbnail(String? base64String) {
-    if (base64String == null || base64String.isEmpty) return const Icon(Icons.person);
-    try {
-      final pureBase64 = base64String.split(',').last;
-      return Image.memory(base64Decode(pureBase64), fit: BoxFit.cover);
-    } catch (e) {
-      return const Icon(Icons.broken_image);
+  // 🚀 ĐÃ NÂNG CẤP: Xử lý cả ảnh Base64 và ảnh URL Mạng
+  Widget _buildThumbnail(String? imageSource) {
+    if (imageSource == null || imageSource.isEmpty) return const Icon(Icons.person, color: Colors.grey);
+    
+    if (imageSource.startsWith('data:image')) {
+      try {
+        final pureBase64 = imageSource.split(',').last;
+        return Image.memory(base64Decode(pureBase64), fit: BoxFit.cover, width: double.infinity, height: double.infinity);
+      } catch (e) {
+        return const Icon(Icons.broken_image, color: Colors.grey);
+      }
+    } else {
+      String fullUrl = imageSource.startsWith('http') ? imageSource : '$baseUrl$imageSource';
+      return Image.network(
+        fullUrl, 
+        fit: BoxFit.cover, 
+        width: double.infinity, 
+        height: double.infinity,
+        errorBuilder: (ctx, err, stack) => const Icon(Icons.broken_image, color: Colors.grey),
+      );
     }
   }
 
   Future<void> _logout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('user_token');
-    await prefs.remove('user_role'); // Clear luôn Role cho chắc
+    await prefs.remove('user_role'); 
     if (!mounted) return;
     Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const UserLoginScreen()));
   }
@@ -208,6 +226,7 @@ class AdminPendingTransactionsTab extends StatefulWidget {
 }
 
 class _AdminPendingTransactionsTabState extends State<AdminPendingTransactionsTab> {
+  final String baseUrl = 'http://127.0.0.1:8000';
   List<dynamic> _pendingList = [];
   bool _isLoading = true;
 
@@ -223,7 +242,7 @@ class _AdminPendingTransactionsTabState extends State<AdminPendingTransactionsTa
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('user_token');
       final res = await http.get(
-        Uri.parse('http://127.0.0.1:8000/api/admin/transactions/pending'),
+        Uri.parse('$baseUrl/api/admin/transactions/pending'),
         headers: {'Authorization': 'Bearer $token'},
       );
       if (res.statusCode == 200) {
@@ -259,7 +278,7 @@ class _AdminPendingTransactionsTabState extends State<AdminPendingTransactionsTa
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('user_token');
       final res = await http.post(
-        Uri.parse('http://127.0.0.1:8000/api/admin/transactions/$txId/process'),
+        Uri.parse('$baseUrl/api/admin/transactions/$txId/process'),
         headers: {
           'Authorization': 'Bearer $token',
           'Content-Type': 'application/json'
@@ -366,6 +385,7 @@ class AdminTransactionHistoryTab extends StatefulWidget {
 }
 
 class _AdminTransactionHistoryTabState extends State<AdminTransactionHistoryTab> {
+  final String baseUrl = 'http://127.0.0.1:8000';
   List<dynamic> _historyList = [];
   bool _isLoading = true;
 
@@ -381,7 +401,7 @@ class _AdminTransactionHistoryTabState extends State<AdminTransactionHistoryTab>
       final prefs = await SharedPreferences.getInstance();
       final token = prefs.getString('user_token');
       final res = await http.get(
-        Uri.parse('http://127.0.0.1:8000/api/admin/transactions/history'),
+        Uri.parse('$baseUrl/api/admin/transactions/history'),
         headers: {'Authorization': 'Bearer $token'},
       );
       if (res.statusCode == 200) {
@@ -456,6 +476,7 @@ class AdminWalletTab extends StatefulWidget {
 }
 
 class _AdminWalletTabState extends State<AdminWalletTab> {
+  final String baseUrl = 'http://127.0.0.1:8000';
   double _balance = 0.0;
   List<dynamic> _transactions = [];
   bool _isLoading = true;
@@ -473,7 +494,7 @@ class _AdminWalletTabState extends State<AdminWalletTab> {
       final token = prefs.getString('user_token');
       
       final res = await http.get(
-        Uri.parse('http://127.0.0.1:8000/api/wallet'),
+        Uri.parse('$baseUrl/api/wallet'),
         headers: {'Authorization': 'Bearer $token'},
       );
 
@@ -586,6 +607,439 @@ class _AdminWalletTabState extends State<AdminWalletTab> {
               ],
             ),
           ),
+    );
+  }
+}
+
+// ==========================================
+// 🚀 TAB 5: QUẢN LÝ BÁO CÁO VI PHẠM (REPORTS)
+// ==========================================
+class AdminReportsTab extends StatefulWidget {
+  const AdminReportsTab({super.key});
+
+  @override
+  State<AdminReportsTab> createState() => _AdminReportsTabState();
+}
+
+class _AdminReportsTabState extends State<AdminReportsTab> {
+  final String baseUrl = 'http://127.0.0.1:8000'; 
+  List<dynamic> _reports = [];
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchReports();
+  }
+
+  Future<void> _fetchReports() async {
+    setState(() => _isLoading = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('user_token');
+      
+      final res = await http.get(
+        Uri.parse('$baseUrl/api/admin/reports'),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+
+      if (res.statusCode == 200) {
+        if (mounted) setState(() => _reports = json.decode(res.body));
+      } else {
+        debugPrint("Lỗi tải báo cáo: ${res.body}");
+      }
+    } catch (e) {
+      debugPrint("Lỗi mạng: $e");
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _processReport(int reportId, int reportedUserId, String action) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('user_token');
+      
+      final res = await http.post(
+        Uri.parse('$baseUrl/api/admin/reports/$reportId/process'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': 'application/json'
+        },
+        body: json.encode({
+          "Action": action,
+          "ReportedUserID": reportedUserId
+        }),
+      );
+
+      final data = json.decode(res.body);
+      if (!mounted) return;
+
+      if (res.statusCode == 200) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(data['message']), 
+          backgroundColor: action == 'BAN' ? Colors.green : Colors.grey,
+        ));
+        _fetchReports(); 
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(data['detail']), backgroundColor: Colors.red));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Lỗi hệ thống"), backgroundColor: Colors.red));
+    }
+  }
+
+  Widget _buildAvatar(String? imageSource) {
+    if (imageSource == null || imageSource.isEmpty) {
+      return const Icon(Icons.person, color: Colors.grey, size: 30);
+    }
+    if (imageSource.startsWith('data:image')) {
+      try {
+        final pureBase64 = imageSource.split(',').last;
+        final Uint8List bytes = base64Decode(pureBase64);
+        return Image.memory(bytes, fit: BoxFit.cover, width: 50, height: 50);
+      } catch (e) {
+        return const Icon(Icons.person, color: Colors.grey, size: 30);
+      }
+    } else {
+      String fullUrl = imageSource.startsWith('http') ? imageSource : '$baseUrl$imageSource';
+      return Image.network(fullUrl, fit: BoxFit.cover, width: 50, height: 50,
+        errorBuilder: (ctx, err, stack) => const Icon(Icons.person, color: Colors.grey, size: 30),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.grey[100],
+      appBar: AppBar(
+        title: const Text("XỬ LÝ BÁO CÁO", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+        backgroundColor: Colors.red[800],
+        centerTitle: true,
+      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator(color: Colors.redAccent))
+          : _reports.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.verified_user_outlined, size: 80, color: Colors.green[300]),
+                      const SizedBox(height: 16),
+                      const Text("Hệ thống đang rất trong sạch!", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.grey)),
+                      const Text("Không có báo cáo nào cần xử lý.", style: TextStyle(color: Colors.grey)),
+                    ],
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: _fetchReports,
+                  color: Colors.redAccent,
+                  child: ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: _reports.length,
+                    itemBuilder: (context, index) {
+                      final report = _reports[index];
+                      return Card(
+                        elevation: 2,
+                        margin: const EdgeInsets.only(bottom: 16),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16.0),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 25,
+                                    backgroundColor: Colors.grey[200],
+                                    child: ClipOval(child: _buildAvatar(report['ReportedAvatar'])),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text("Bị tố cáo: ${report['ReportedName']}", style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.redAccent)),
+                                        Text("Người gửi: ${report['ReporterName']}", style: const TextStyle(fontSize: 13, color: Colors.grey)),
+                                      ],
+                                    ),
+                                  ),
+                                  const Icon(Icons.warning_amber_rounded, color: Colors.orange)
+                                ],
+                              ),
+                              const Divider(height: 24),
+                              Text("Lý do: ${report['Reason']}", style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                              const SizedBox(height: 8),
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(color: Colors.red[50], borderRadius: BorderRadius.circular(8)),
+                                child: Text(report['Description'] ?? 'Không có mô tả chi tiết.', style: const TextStyle(color: Colors.black87)),
+                              ),
+                              const SizedBox(height: 16),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: () => _processReport(report['ReportID'], report['ReportedUserID'], 'DISMISS'),
+                                      icon: const Icon(Icons.close, color: Colors.grey),
+                                      label: const Text("Bỏ qua", style: TextStyle(color: Colors.grey)),
+                                      style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: ElevatedButton.icon(
+                                      onPressed: () {
+                                        showDialog(
+                                          context: context,
+                                          builder: (ctx) => AlertDialog(
+                                            title: const Text("Khóa tài khoản?"),
+                                            content: Text("Hồ sơ của ${report['ReportedName']} sẽ bị ẩn khỏi hệ thống."),
+                                            actions: [
+                                              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Hủy")),
+                                              ElevatedButton(
+                                                style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+                                                onPressed: () {
+                                                  Navigator.pop(ctx);
+                                                  _processReport(report['ReportID'], report['ReportedUserID'], 'BAN');
+                                                },
+                                                child: const Text("KHÓA NGAY", style: TextStyle(color: Colors.white)),
+                                              )
+                                            ],
+                                          )
+                                        );
+                                      },
+                                      icon: const Icon(Icons.block, color: Colors.white),
+                                      label: const Text("Khóa", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                                      style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+    );
+    
+  }
+  
+}
+// ==========================================
+// 🚀 TAB 6: QUẢN LÝ DANH MỤC DỊCH VỤ (CATEGORIES)
+// ==========================================
+class AdminCategoriesTab extends StatefulWidget {
+  const AdminCategoriesTab({super.key});
+
+  @override
+  State<AdminCategoriesTab> createState() => _AdminCategoriesTabState();
+}
+
+class _AdminCategoriesTabState extends State<AdminCategoriesTab> {
+  final String baseUrl = 'http://127.0.0.1:8000'; 
+  List<dynamic> _categories = [];
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchCategories();
+  }
+
+  Future<void> _fetchCategories() async {
+    setState(() => _isLoading = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('user_token');
+      
+      final res = await http.get(
+        Uri.parse('$baseUrl/api/admin/categories'),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+
+      if (res.statusCode == 200) {
+        if (mounted) setState(() => _categories = json.decode(res.body));
+      }
+    } catch (e) {
+      debugPrint("Lỗi tải danh mục: $e");
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  // Hộp thoại Thêm / Sửa danh mục
+  void _showCategoryDialog({Map<String, dynamic>? category}) {
+    final nameCtrl = TextEditingController(text: category != null ? category['CategoryName'] : '');
+    bool isActive = category != null ? (category['IsActive'] == true || category['IsActive'] == 1) : true;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: Text(category == null ? "Thêm Dịch Vụ Mới" : "Sửa Dịch Vụ", style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: "Tên dịch vụ (VD: Xem phim, Chơi game...)"),
+              ),
+              const SizedBox(height: 15),
+              SwitchListTile(
+                title: const Text("Trạng thái:"),
+                subtitle: Text(isActive ? "Đang hiện" : "Đang ẩn", style: TextStyle(color: isActive ? Colors.green : Colors.red)),
+                value: isActive,
+                onChanged: (val) => setState(() => isActive = val),
+              )
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Hủy")),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+              onPressed: () async {
+                if (nameCtrl.text.trim().isEmpty) return;
+                Navigator.pop(ctx);
+                await _saveCategory(category?['CategoryID'], nameCtrl.text.trim(), isActive);
+              },
+              child: const Text("LƯU", style: TextStyle(color: Colors.white)),
+            )
+          ],
+        )
+      )
+    );
+  }
+
+  Future<void> _saveCategory(int? id, String name, bool isActive) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('user_token');
+      
+      http.Response res;
+      if (id == null) {
+        // Thêm mới POST
+        res = await http.post(
+          Uri.parse('$baseUrl/api/admin/categories'),
+          headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+          body: json.encode({"CategoryName": name, "IconUrl": ""})
+        );
+      } else {
+        // Cập nhật PUT
+        res = await http.put(
+          Uri.parse('$baseUrl/api/admin/categories/$id'),
+          headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+          body: json.encode({"CategoryName": name, "IconUrl": "", "IsActive": isActive})
+        );
+      }
+
+      if (res.statusCode == 201 || res.statusCode == 200) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Lưu thành công!"), backgroundColor: Colors.green));
+        _fetchCategories();
+      }
+    } catch (e) {
+      debugPrint("Lỗi lưu category: $e");
+    }
+  }
+
+  Future<void> _deleteCategory(int id) async {
+    bool confirm = await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Xóa dịch vụ?"),
+        content: const Text("Lưu ý: Nếu dịch vụ này đã có người dùng đăng ký, bạn sẽ không thể xóa mà chỉ có thể Ẩn nó đi."),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text("Hủy")),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true), 
+            child: const Text("XÓA", style: TextStyle(color: Colors.white))
+          )
+        ],
+      )
+    ) ?? false;
+
+    if (!confirm) return;
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('user_token');
+      final res = await http.delete(
+        Uri.parse('$baseUrl/api/admin/categories/$id'),
+        headers: {'Authorization': 'Bearer $token'},
+      );
+
+      final data = json.decode(res.body);
+      if (res.statusCode == 200) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Đã xóa thành công!"), backgroundColor: Colors.green));
+        _fetchCategories();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(data['detail']), backgroundColor: Colors.red));
+      }
+    } catch (e) {
+      debugPrint("Lỗi xóa: $e");
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.grey[100],
+      appBar: AppBar(
+        title: const Text("QUẢN LÝ DỊCH VỤ", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+        backgroundColor: Colors.red[800],
+        centerTitle: true,
+      ),
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: Colors.redAccent,
+        onPressed: () => _showCategoryDialog(),
+        child: const Icon(Icons.add, color: Colors.white),
+      ),
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator(color: Colors.redAccent))
+          : RefreshIndicator(
+              onRefresh: _fetchCategories,
+              color: Colors.redAccent,
+              child: ListView.builder(
+                padding: const EdgeInsets.all(12),
+                itemCount: _categories.length,
+                itemBuilder: (context, index) {
+                  final cat = _categories[index];
+                  final bool isActive = cat['IsActive'] == true || cat['IsActive'] == 1;
+
+                  return Card(
+                    elevation: 2,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: isActive ? Colors.green[100] : Colors.grey[300],
+                        child: Icon(Icons.category, color: isActive ? Colors.green : Colors.grey),
+                      ),
+                      title: Text(cat['CategoryName'], style: TextStyle(fontWeight: FontWeight.bold, decoration: isActive ? TextDecoration.none : TextDecoration.lineThrough)),
+                      subtitle: Text(isActive ? "Đang hoạt động" : "Đã ẩn", style: TextStyle(color: isActive ? Colors.green : Colors.red, fontSize: 12)),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.edit, color: Colors.blue),
+                            onPressed: () => _showCategoryDialog(category: cat),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete, color: Colors.red),
+                            onPressed: () => _deleteCategory(cat['CategoryID']),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
     );
   }
 }

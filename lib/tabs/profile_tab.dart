@@ -6,6 +6,8 @@ import 'package:image_picker/image_picker.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb; 
 import 'dart:typed_data';
+import 'package:http_parser/http_parser.dart';
+import '../screens/manage_services_screen.dart';
 
 class ProfileTab extends StatefulWidget {
   const ProfileTab({super.key});
@@ -15,16 +17,22 @@ class ProfileTab extends StatefulWidget {
 }
 
 class _ProfileTabState extends State<ProfileTab> {
+  final String baseUrl = 'http://127.0.0.1:8000'; 
+
   bool _isForRent = false; 
   String _selectedGender = 'Khác';
   bool _isLoading = false; 
   bool _isFetching = true; 
   
+  // 🚀 ĐÃ THÊM: Controller cho Tên người dùng
+  final TextEditingController _nameCtrl = TextEditingController();
   final TextEditingController _bioCtrl = TextEditingController();
   final TextEditingController _priceCtrl = TextEditingController();
 
   final ImagePicker _picker = ImagePicker();
-  String? _avatarBase64; 
+  XFile? _avatarFile; 
+  String? _avatarNetworkUrl; 
+
   final List<XFile> _imageFiles = []; 
   List<String> _existingImages = []; 
 
@@ -46,26 +54,27 @@ class _ProfileTabState extends State<ProfileTab> {
       if (userToken == null) return;
 
       final response = await http.get(
-        Uri.parse('http://127.0.0.1:8000/api/profiles/me'),
+        Uri.parse('$baseUrl/api/profiles/me'),
         headers: {'Authorization': 'Bearer $userToken'},
       );
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
         setState(() {
+          // 🚀 ĐÃ SỬA: Load Username từ kết quả JOIN của Backend
+          _nameCtrl.text = data['Username'] ?? '';
           _bioCtrl.text = data['Bio'] ?? '';
           _priceCtrl.text = (data['PricePerHour'] ?? 0).toString();
           _selectedGender = data['Gender'] ?? 'Khác';
-          _isForRent = data['IsActive'] ?? false;
-          _avatarBase64 = (data['Avatar'] != null && data['Avatar'] != '') ? data['Avatar'] : null;
+          _isForRent = data['IsActive'] == true || data['IsActive'] == 1;
+          
+          _avatarNetworkUrl = (data['Avatar'] != null && data['Avatar'] != '') ? data['Avatar'] : null;
           
           if (data['ImageGallery'] != null && data['ImageGallery'] != '[]') {
-             List<dynamic> gallery = json.decode(data['ImageGallery']);
-             _existingImages = gallery.cast<String>();
+             _existingImages = List<String>.from(json.decode(data['ImageGallery']));
           }
           if (data['Hobbies'] != null && data['Hobbies'] != '[]') {
-             List<dynamic> hobbies = json.decode(data['Hobbies']);
-             _myHobbies = hobbies.cast<String>();
+             _myHobbies = List<String>.from(json.decode(data['Hobbies']));
           }
         });
       }
@@ -77,25 +86,38 @@ class _ProfileTabState extends State<ProfileTab> {
   }
 
   Future<void> _pickAvatar() async {
-    final XFile? pickedFile = await _picker.pickImage(source: ImageSource.gallery);
+    final XFile? pickedFile = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 80);
     if (pickedFile != null) {
-      final bytes = await pickedFile.readAsBytes();
-      setState(() {
-        _avatarBase64 = "data:image/jpeg;base64,${base64Encode(bytes)}";
-      });
+      setState(() => _avatarFile = pickedFile);
     }
   }
 
   Future<void> _pickGalleryImages() async {
-    final List<XFile> pickedFiles = await _picker.pickMultiImage();
+    final List<XFile> pickedFiles = await _picker.pickMultiImage(imageQuality: 80);
     if (pickedFiles.isNotEmpty) {
       setState(() => _imageFiles.addAll(pickedFiles));
     }
   }
 
+  Future<String?> _uploadSingleImage(XFile file, String token) async {
+    var req = http.MultipartRequest('POST', Uri.parse('$baseUrl/api/profile/upload-avatar'));
+    req.headers.addAll({'Authorization': 'Bearer $token'});
+    final bytes = await file.readAsBytes();
+    req.files.add(http.MultipartFile.fromBytes(
+        'avatarImage', bytes, filename: file.name,
+        contentType: MediaType('image', file.name.toLowerCase().endsWith('.png') ? 'png' : 'jpeg'),
+    ));
+    var streamedRes = await req.send();
+    var res = await http.Response.fromStream(streamedRes);
+    if (res.statusCode == 200) {
+      return json.decode(res.body)['avatarUrl'];
+    }
+    return null;
+  }
+
   Future<void> _saveProfile() async {
-    if (_priceCtrl.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Vui lòng nhập giá thuê!")));
+    if (_nameCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Vui lòng nhập tên hiển thị!")));
       return;
     }
 
@@ -103,26 +125,35 @@ class _ProfileTabState extends State<ProfileTab> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final userToken = prefs.getString('user_token');
-      if (userToken == null) throw Exception("Không tìm thấy Token!");
+      if (userToken == null) return;
 
-      List<String> allImages = List.from(_existingImages);
-      for (var file in _imageFiles) {
-        final bytes = await file.readAsBytes();
-        allImages.add("data:image/jpeg;base64,${base64Encode(bytes)}");
+      // 1. Upload Avatar mới
+      if (_avatarFile != null) {
+          String? url = await _uploadSingleImage(_avatarFile!, userToken);
+          if (url != null) _avatarNetworkUrl = url;
       }
 
+      // 2. Upload Gallery mới
+      List<String> allImages = List.from(_existingImages);
+      for (var file in _imageFiles) {
+        String? newUrl = await _uploadSingleImage(file, userToken);
+        if (newUrl != null) allImages.add(newUrl);
+      }
+
+      // 3. Gửi toàn bộ data lên (Bao gồm cả Username)
       final response = await http.post(
-        Uri.parse('http://127.0.0.1:8000/api/profiles'),
+        Uri.parse('$baseUrl/api/profiles'),
         headers: {
           'Authorization': 'Bearer $userToken',
           'Content-Type': 'application/json',
         },
         body: json.encode({
+          "Username": _nameCtrl.text.trim(), // 🚀 QUAN TRỌNG: Gửi tên mới lên
           "Bio": _bioCtrl.text,
           "PricePerHour": double.tryParse(_priceCtrl.text) ?? 0,
           "Gender": _selectedGender,
-          "ImageGallery": allImages,
-          "Avatar": _avatarBase64 ?? '',
+          "ImageGallery": allImages, 
+          "Avatar": _avatarNetworkUrl ?? '', 
           "Hobbies": _myHobbies,
           "IsActive": _isForRent
         }),
@@ -130,29 +161,35 @@ class _ProfileTabState extends State<ProfileTab> {
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Lưu hồ sơ thành công!"), backgroundColor: Colors.green));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Cập nhật thành công!"), backgroundColor: Colors.green));
         _imageFiles.clear();
+        _avatarFile = null; 
         _loadMyProfile();
-      } else {
-        final error = json.decode(response.body);
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Lỗi: ${error['detail']}"), backgroundColor: Colors.redAccent));
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Lỗi hệ thống: $e")));
+      debugPrint("Lỗi lưu: $e");
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  Widget _buildBase64Image(String base64String, {double width = 100, double height = 100, bool isCircular = false}) {
-    try {
-      final String pureBase64 = base64String.split(',').last;
-      final Uint8List bytes = base64Decode(pureBase64);
-      final img = Image.memory(bytes, width: width, height: height, fit: BoxFit.cover);
-      return isCircular ? ClipOval(child: img) : ClipRRect(borderRadius: BorderRadius.circular(10), child: img);
-    } catch (e) {
-      return Container(width: width, height: height, color: Colors.grey[200], child: const Icon(Icons.broken_image));
+  Widget _buildGalleryImage(String imageSource) {
+    String fullUrl = imageSource.startsWith('http') ? imageSource : '$baseUrl$imageSource';
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10), 
+      child: Image.network(fullUrl, width: 100, height: 100, fit: BoxFit.cover, 
+        errorBuilder: (context, error, stackTrace) => Container(width: 100, height: 100, color: Colors.grey[200], child: const Icon(Icons.broken_image)))
+    );
+  }
+
+  Widget _buildAvatarWidget() {
+    if (_avatarFile != null) {
+      return ClipOval(child: kIsWeb ? Image.network(_avatarFile!.path, width: 120, height: 120, fit: BoxFit.cover) : Image.file(File(_avatarFile!.path), width: 120, height: 120, fit: BoxFit.cover));
+    } else if (_avatarNetworkUrl != null && _avatarNetworkUrl!.isNotEmpty) {
+      String fullUrl = _avatarNetworkUrl!.startsWith('http') ? _avatarNetworkUrl! : '$baseUrl$_avatarNetworkUrl';
+      return ClipOval(child: Image.network(fullUrl, width: 120, height: 120, fit: BoxFit.cover, errorBuilder: (c, e, s) => const Icon(Icons.person, size: 60)));
     }
+    return const Icon(Icons.person, size: 60, color: Colors.grey);
   }
 
   @override
@@ -161,12 +198,12 @@ class _ProfileTabState extends State<ProfileTab> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text("FindMe", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 24, letterSpacing: 1.2)),
+        title: const Text("Hồ Sơ Của Tôi", style: TextStyle(fontWeight: FontWeight.bold)),
         centerTitle: true,
         actions: [
           _isLoading 
             ? const Padding(padding: EdgeInsets.all(16.0), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
-            : IconButton(icon: const Icon(Icons.check, color: Colors.lightBlue, size: 30), onPressed: _saveProfile)
+            : IconButton(icon: const Icon(Icons.save, color: Colors.lightBlue, size: 28), onPressed: _saveProfile)
         ],
       ),
       body: ListView(
@@ -179,52 +216,43 @@ class _ProfileTabState extends State<ProfileTab> {
                   onTap: _pickAvatar,
                   child: Container(
                     width: 120, height: 120,
-                    decoration: BoxDecoration(
-                      color: Colors.grey[200],
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.lightBlue, width: 3),
-                    ),
-                    child: _avatarBase64 != null 
-                        ? _buildBase64Image(_avatarBase64!, width: 120, height: 120, isCircular: true)
-                        : const Icon(Icons.person, size: 60, color: Colors.grey),
+                    decoration: BoxDecoration(color: Colors.grey[200], shape: BoxShape.circle, border: Border.all(color: Colors.lightBlue, width: 3)),
+                    child: _buildAvatarWidget(),
                   ),
                 ),
-                Positioned(
-                  bottom: 0, right: 0,
-                  child: Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: const BoxDecoration(color: Colors.lightBlue, shape: BoxShape.circle),
-                    child: const Icon(Icons.camera_alt, color: Colors.white, size: 20),
-                  )
-                )
+                Positioned(bottom: 0, right: 0, child: Container(padding: const EdgeInsets.all(6), decoration: const BoxDecoration(color: Colors.lightBlue, shape: BoxShape.circle), child: const Icon(Icons.camera_alt, color: Colors.white, size: 20)))
               ],
             ),
           ),
-          const SizedBox(height: 10),
-          const Center(child: Text("Ảnh đại diện", style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold))),
           const SizedBox(height: 25),
+
+          // 🚀 Ô NHẬP TÊN NGƯỜI DÙNG
+          TextField(
+            controller: _nameCtrl,
+            decoration: InputDecoration(
+              labelText: 'Tên hiển thị của bạn',
+              prefixIcon: const Icon(Icons.person_outline),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(15)),
+            ),
+          ),
+          const SizedBox(height: 15),
 
           Container(
             decoration: BoxDecoration(color: _isForRent ? Colors.lightBlue[50] : Colors.grey[100], borderRadius: BorderRadius.circular(15)),
             child: SwitchListTile(
               title: Text(_isForRent ? "Đang mở cho thuê" : "Đang ẩn hồ sơ", style: TextStyle(fontWeight: FontWeight.bold, color: _isForRent ? Colors.lightBlue : Colors.grey)),
               value: _isForRent,
-              activeColor: Colors.lightBlue,
               onChanged: (bool value) => setState(() => _isForRent = value), 
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 15),
 
           TextField(
             controller: _bioCtrl,
-            maxLines: 3,
-            decoration: InputDecoration(
-              labelText: 'Mô tả ngắn gọn về bản thân bạn...',
-              alignLabelWithHint: true,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(15)),
-            ),
+            maxLines: 2,
+            decoration: InputDecoration(labelText: 'Giới thiệu bản thân...', border: OutlineInputBorder(borderRadius: BorderRadius.circular(15))),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 15),
 
           Row(
             children: [
@@ -241,33 +269,33 @@ class _ProfileTabState extends State<ProfileTab> {
                 child: TextField(
                   controller: _priceCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: InputDecoration(labelText: 'Giá / Giờ (VNĐ)', border: OutlineInputBorder(borderRadius: BorderRadius.circular(15))),
+                  decoration: InputDecoration(labelText: 'Giá / Giờ (đ)', border: OutlineInputBorder(borderRadius: BorderRadius.circular(15))),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 25),
 
-          const Text("Sở thích của bạn", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity, height: 50,
+            child: OutlinedButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const ManageServicesScreen())),
+              icon: const Icon(Icons.list_alt),
+              label: const Text("QUẢN LÝ DỊCH VỤ", style: TextStyle(fontWeight: FontWeight.bold)),
+              style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.lightBlue, width: 2), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
+            ),
+          ),
+          const SizedBox(height: 25),
+
+          const Text("Sở thích", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           Wrap(
             spacing: 8.0,
-            runSpacing: 4.0,
             children: _availableHobbies.map((hobby) {
               final isSelected = _myHobbies.contains(hobby);
               return FilterChip(
-                label: Text(hobby),
-                selected: isSelected,
-                selectedColor: Colors.lightBlue[100],
-                checkmarkColor: Colors.lightBlue,
-                onSelected: (bool selected) {
-                  setState(() {
-                    if (selected) {
-                      _myHobbies.add(hobby);
-                    } else {
-                      _myHobbies.remove(hobby);
-                    }
-                  });
+                label: Text(hobby), selected: isSelected,
+                onSelected: (selected) {
+                  setState(() { selected ? _myHobbies.add(hobby) : _myHobbies.remove(hobby); });
                 },
               );
             }).toList(),
@@ -277,49 +305,24 @@ class _ProfileTabState extends State<ProfileTab> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text("Album ảnh thêm", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              TextButton.icon(
-                onPressed: _pickGalleryImages, 
-                icon: const Icon(Icons.add_photo_alternate, color: Colors.lightBlue), 
-                label: const Text("Tải ảnh lên")
-              )
+              const Text("Album ảnh", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              TextButton.icon(onPressed: _pickGalleryImages, icon: const Icon(Icons.add_a_photo), label: const Text("Thêm ảnh"))
             ],
           ),
-          const SizedBox(height: 10),
           
-          (_existingImages.isEmpty && _imageFiles.isEmpty)
-            ? Container(
-                height: 100,
-                decoration: BoxDecoration(color: Colors.grey[50], borderRadius: BorderRadius.circular(15), border: Border.all(color: Colors.grey[300]!, style: BorderStyle.solid)),
-                child: const Center(child: Text("Chưa có ảnh nào", style: TextStyle(color: Colors.grey))),
-              )
-            : Wrap(
-                spacing: 10, runSpacing: 10,
+          Wrap(
+            spacing: 10, runSpacing: 10,
+            children: [
+              ..._existingImages.map((imageUrl) => Stack(
                 children: [
-                  ..._existingImages.map((base64Str) {
-                    return Stack(
-                      children: [
-                        _buildBase64Image(base64Str),
-                        Positioned(
-                          right: 0, top: 0,
-                          child: InkWell(
-                            onTap: () => setState(() => _existingImages.remove(base64Str)),
-                            child: Container(decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle), child: const Icon(Icons.close, color: Colors.white, size: 18)),
-                          ),
-                        )
-                      ],
-                    );
-                  }),
-                  ..._imageFiles.map((file) {
-                    return ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: kIsWeb 
-                          ? Image.network(file.path, width: 100, height: 100, fit: BoxFit.cover) 
-                          : Image.file(File(file.path), width: 100, height: 100, fit: BoxFit.cover),
-                    );
-                  }),
+                  _buildGalleryImage(imageUrl),
+                  Positioned(right: 0, top: 0, child: InkWell(onTap: () => setState(() => _existingImages.remove(imageUrl)), child: Container(decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle), child: const Icon(Icons.close, color: Colors.white, size: 18))))
                 ],
-              ),
+              )),
+              ..._imageFiles.map((file) => ClipRRect(borderRadius: BorderRadius.circular(10), child: kIsWeb ? Image.network(file.path, width: 100, height: 100, fit: BoxFit.cover) : Image.file(File(file.path), width: 100, height: 100, fit: BoxFit.cover))),
+            ],
+          ),
+          const SizedBox(height: 50),
         ],
       ),
     );

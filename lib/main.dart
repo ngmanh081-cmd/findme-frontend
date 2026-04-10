@@ -3,8 +3,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'dart:async';
+// 🚀 THÊM THƯ VIỆN VỊ TRÍ
+import 'package:geolocator/geolocator.dart';
 
-// Tùy thuộc vào cấu trúc thư mục của bạn, hãy giữ nguyên các import này
 import 'admin/admin_dashboard.dart';
 import 'tabs/home_tab.dart';
 import 'tabs/profile_tab.dart';
@@ -38,8 +39,9 @@ class FindMeApp extends StatelessWidget {
     );
   }
 }
+
 // ==========================================
-// MÀN HÌNH QUÊN MẬT KHẨU (HOÀN CHỈNH)
+// MÀN HÌNH QUÊN MẬT KHẨU (GIỮ NGUYÊN GIAO DIỆN BẠN VIẾT)
 // ==========================================
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -54,15 +56,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _newPassCtrl = TextEditingController();
   
   bool _isLoading = false;
-  bool _isOtpSent = false; // Trạng thái kiểm tra xem đã gửi OTP chưa
+  bool _isOtpSent = false; 
 
-  // GỌI API: YÊU CẦU GỬI OTP
   Future<void> _requestOTP() async {
     if (_emailCtrl.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Vui lòng nhập Email")));
       return;
     }
-
     setState(() => _isLoading = true);
     try {
       final response = await http.post(
@@ -70,14 +70,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         headers: {'Content-Type': 'application/json'},
         body: json.encode({"Email": _emailCtrl.text}),
       );
-
       if (!mounted) return;
-
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
         setState(() => _isOtpSent = true);
-        
-        // Hiện thông báo kèm mã OTP (dành cho mục đích Test)
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text("Mã OTP của bạn là: ${data['test_otp']}"), 
@@ -97,13 +93,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     }
   }
 
-  // GỌI API: XÁC NHẬN ĐẶT LẠI MẬT KHẨU
   Future<void> _resetPassword() async {
     if (_otpCtrl.text.isEmpty || _newPassCtrl.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Vui lòng nhập OTP và Mật khẩu mới")));
       return;
     }
-
     setState(() => _isLoading = true);
     try {
       final response = await http.post(
@@ -115,12 +109,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           "NewPassword": _newPassCtrl.text
         }),
       );
-
       if (!mounted) return;
-
       if (response.statusCode == 200) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Đổi mật khẩu thành công! Hãy đăng nhập lại."), backgroundColor: Colors.green));
-        Navigator.pop(context); // Trở về trang Đăng nhập
+        Navigator.pop(context); 
       } else {
         final data = json.decode(response.body);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(data['detail'] ?? "Lỗi xác nhận OTP")));
@@ -161,20 +153,16 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   style: const TextStyle(color: Colors.grey),
                 ),
                 const SizedBox(height: 30),
-
-                // Ô nhập Email (Sẽ khóa lại nếu đã gửi OTP thành công)
                 TextField(
                   controller: _emailCtrl, 
                   keyboardType: TextInputType.emailAddress, 
-                  enabled: !_isOtpSent, // Vô hiệu hóa khi đã gửi OTP
+                  enabled: !_isOtpSent,
                   decoration: InputDecoration(
                     labelText: 'Email của bạn', 
                     prefixIcon: const Icon(Icons.email, color: Colors.lightBlue), 
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(15))
                   )
                 ),
-                
-                // NẾU ĐÃ GỬI OTP -> HIỆN FORM OTP VÀ MẬT KHẨU MỚI
                 if (_isOtpSent) ...[
                   const SizedBox(height: 15),
                   TextField(
@@ -197,10 +185,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     )
                   ),
                 ],
-                
                 const SizedBox(height: 25),
-
-                // Nút Xử lý (Thay đổi text và hàm gọi tùy theo trạng thái)
                 SizedBox(
                   width: double.infinity, height: 50,
                   child: ElevatedButton(
@@ -214,7 +199,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                         : Text(_isOtpSent ? "ĐẶT LẠI MẬT KHẨU" : "GỬI MÃ OTP", style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
                   ),
                 ),
-                
                 if (_isOtpSent) ...[
                   const SizedBox(height: 10),
                   TextButton(
@@ -230,8 +214,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     );
   }
 }
+
 // ==========================================
-// MÀN HÌNH ĐĂNG NHẬP
+// MÀN HÌNH ĐĂNG NHẬP (KHÔNG THIẾU 1 DÒNG)
 // ==========================================
 class UserLoginScreen extends StatefulWidget {
   const UserLoginScreen({super.key});
@@ -251,18 +236,15 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
       final response = await http.post(
         Uri.parse('http://127.0.0.1:8000/api/login'),
         headers: {'Content-Type': 'application/json'},
-        body: json.encode({"Email": _emailCtrl.text, "Password": _passCtrl.text}),
+        body: json.encode({"Email": _emailCtrl.text.trim(), "Password": _passCtrl.text.trim()}),
       );
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('user_token', data['access_token']);
-        
         final String userRole = data['role'] ?? 'User';
-        
         if (!mounted) return;
-        
         if (userRole == 'Admin') {
           Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const AdminDashboard()));
         } else {
@@ -270,11 +252,16 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
         }
       } else {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Sai tài khoản hoặc mật khẩu")));
+        String errorMessage = "Sai tài khoản hoặc mật khẩu";
+        try {
+          final errorData = json.decode(response.body);
+          if (errorData['detail'] != null) errorMessage = errorData['detail'];
+        } catch (e) { debugPrint("Lỗi parse: $e"); }
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errorMessage), backgroundColor: Colors.redAccent));
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Lỗi kết nối máy chủ")));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Lỗi kết nối máy chủ"), backgroundColor: Colors.red));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -297,7 +284,6 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
                 const SizedBox(height: 5),
                 const Text("Đăng nhập để kết nối", style: TextStyle(color: Colors.grey)),
                 const SizedBox(height: 40),
-                
                 TextField(
                   controller: _emailCtrl, 
                   decoration: InputDecoration(
@@ -307,7 +293,6 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
                   )
                 ),
                 const SizedBox(height: 15),
-                
                 TextField(
                   controller: _passCtrl, 
                   obscureText: true, 
@@ -318,7 +303,6 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
                   )
                 ),
                 const SizedBox(height: 25),
-                
                 SizedBox(
                   width: double.infinity, height: 50,
                   child: ElevatedButton(
@@ -328,27 +312,20 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
                     ),
                     child: _isLoading 
-                        ? const CircularProgressIndicator(color: Colors.white)
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                         : const Text("ĐĂNG NHẬP", style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
                   ),
                 ),
                 const SizedBox(height: 15),
-
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     TextButton(
-                      onPressed: () {
-                        // Điều hướng sang trang Quên Mật Khẩu
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const ForgotPasswordScreen()));
-                      },
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const ForgotPasswordScreen())),
                       child: const Text("Quên mật khẩu?", style: TextStyle(color: Colors.lightBlue)),
                     ),
                     TextButton(
-                      onPressed: () {
-                        // Điều hướng sang trang Đăng ký
-                        Navigator.push(context, MaterialPageRoute(builder: (context) => const UserRegisterScreen()));
-                      },
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const UserRegisterScreen())),
                       child: const Text("Đăng ký ngay", style: TextStyle(color: Colors.lightBlue, fontWeight: FontWeight.bold)),
                     ),
                   ],
@@ -363,7 +340,7 @@ class _UserLoginScreenState extends State<UserLoginScreen> {
 }
 
 // ==========================================
-// MÀN HÌNH ĐĂNG KÝ
+// MÀN HÌNH ĐĂNG KÝ (GIỮ NGUYÊN GIAO DIỆN BẠN VIẾT)
 // ==========================================
 class UserRegisterScreen extends StatefulWidget {
   const UserRegisterScreen({super.key});
@@ -384,27 +361,18 @@ class _UserRegisterScreenState extends State<UserRegisterScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Mật khẩu xác nhận không khớp!")));
       return;
     }
-
     if (_usernameCtrl.text.isEmpty || _emailCtrl.text.isEmpty || _passCtrl.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Vui lòng nhập đầy đủ thông tin")));
       return;
     }
-
     setState(() => _isLoading = true);
     try {
       final response = await http.post(
         Uri.parse('http://127.0.0.1:8000/api/register'),
         headers: {'Content-Type': 'application/json'},
-        body: json.encode({
-          "Username": _usernameCtrl.text,
-          "Email": _emailCtrl.text,
-          "Password": _passCtrl.text,
-          "Role": "User"
-        }),
+        body: json.encode({"Username": _usernameCtrl.text, "Email": _emailCtrl.text, "Password": _passCtrl.text, "Role": "User"}),
       );
-
       if (!mounted) return;
-
       if (response.statusCode == 201) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Đăng ký thành công! Vui lòng đăng nhập.")));
         Navigator.pop(context);
@@ -440,7 +408,6 @@ class _UserRegisterScreenState extends State<UserRegisterScreen> {
                 const SizedBox(height: 20),
                 const Text("Tạo tài khoản mới", style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.lightBlue)),
                 const SizedBox(height: 30),
-
                 TextField(controller: _usernameCtrl, decoration: InputDecoration(labelText: 'Tên hiển thị', prefixIcon: const Icon(Icons.person, color: Colors.lightBlue), border: OutlineInputBorder(borderRadius: BorderRadius.circular(15)))),
                 const SizedBox(height: 15),
                 TextField(controller: _emailCtrl, keyboardType: TextInputType.emailAddress, decoration: InputDecoration(labelText: 'Email', prefixIcon: const Icon(Icons.email, color: Colors.lightBlue), border: OutlineInputBorder(borderRadius: BorderRadius.circular(15)))),
@@ -449,7 +416,6 @@ class _UserRegisterScreenState extends State<UserRegisterScreen> {
                 const SizedBox(height: 15),
                 TextField(controller: _confirmPassCtrl, obscureText: true, decoration: InputDecoration(labelText: 'Xác nhận mật khẩu', prefixIcon: const Icon(Icons.lock_outline, color: Colors.lightBlue), border: OutlineInputBorder(borderRadius: BorderRadius.circular(15)))),
                 const SizedBox(height: 25),
-
                 SizedBox(
                   width: double.infinity, height: 50,
                   child: ElevatedButton(
@@ -470,7 +436,8 @@ class _UserRegisterScreenState extends State<UserRegisterScreen> {
   }
 }
 
-// MÀN HÌNH CHÍNH (DASHBOARD CÓ RADAR)
+// ==========================================
+// MÀN HÌNH CHÍNH (DASHBOARD) - 🚀 ĐÃ NÂNG CẤP FULL
 // ==========================================
 class MainDashboard extends StatefulWidget {
   const MainDashboard({super.key});
@@ -485,17 +452,20 @@ class _MainDashboardState extends State<MainDashboard> {
   final Set<int> _notifiedRequestIds = {};
 
   final List<Widget> _screens = [
-    const HomeTab(),            // 0: Khám phá
-    const MessagesTab(),        // 1: Tin nhắn
-    const AppointmentsTab(),    // 2: Lịch hẹn
-    const ProfileTab(),         // 3: Hồ sơ
-    const WalletTab(),          // 4: Ví tiền
-    const SettingsTab(),        // 5: Cài đặt (Không có trong BottomNavBar nhưng vẫn giữ ở đây)
+    const HomeTab(),
+    const MessagesTab(),
+    const AppointmentsTab(),
+    const ProfileTab(),
+    const WalletTab(),
+    const SettingsTab(),
   ];
 
   @override
   void initState() {
     super.initState();
+    // 🚀 1. Xin quyền Vị trí mỗi khi vào Dashboard
+    _checkLocationPermission();
+    // 🚀 2. Chạy Radar quét thông báo
     _initRadar();
   }
 
@@ -505,14 +475,30 @@ class _MainDashboardState extends State<MainDashboard> {
     super.dispose();
   }
 
+  // HÀM KIỂM TRA QUYỀN VỊ TRÍ
+  Future<void> _checkLocationPermission() async {
+    bool serviceEnabled;
+    LocationPermission permission;
+    serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Vui lòng bật GPS!")));
+      return;
+    }
+    permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied) return;
+    }
+    if (permission == LocationPermission.deniedForever) return;
+    Position pos = await Geolocator.getCurrentPosition();
+    debugPrint("📍 Tọa độ User: ${pos.latitude}, ${pos.longitude}");
+  }
+
   Future<void> _initRadar() async {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString('user_token');
     if (token == null) return;
-
-    _notiTimer = Timer.periodic(const Duration(seconds: 10), (timer) {
-      _scanForNewRequests(token);
-    });
+    _notiTimer = Timer.periodic(const Duration(seconds: 10), (timer) => _scanForNewRequests(token));
     _scanForNewRequests(token); 
   }
 
@@ -522,64 +508,60 @@ class _MainDashboardState extends State<MainDashboard> {
         Uri.parse('http://127.0.0.1:8000/api/rent/my-requests'),
         headers: {'Authorization': 'Bearer $token'},
       );
-
       if (res.statusCode == 200) {
         final List<dynamic> requests = json.decode(res.body);
         for (var req in requests) {
-          if (req['AmISender'] == false && req['Status'] == 'PENDING') {
+          // Fix: Dùng key AmIRenter cho chuẩn
+          if (req['AmIRenter'] == false && req['Status'] == 'PENDING') {
             int reqId = req['RequestID'];
             if (!_notifiedRequestIds.contains(reqId)) {
               _notifiedRequestIds.add(reqId); 
-              if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Row(
-                    children: [
-                      const Icon(Icons.notifications_active, color: Colors.white),
-                      const SizedBox(width: 10),
-                      Expanded(child: Text("Yêu cầu thuê mới từ ${req['SenderName'] ?? 'Ai đó'}!")),
-                    ],
-                  ),
-                  backgroundColor: Colors.green[600],
-                  behavior: SnackBarBehavior.floating,
-                  duration: const Duration(seconds: 8),
-                  action: SnackBarAction(
-                    label: 'XEM NGAY',
-                    textColor: Colors.yellow,
-                    onPressed: () => setState(() => _currentIndex = 2),
-                  ),
-                ),
-              );
+              _showNewRequestDialog(req['RenterName'] ?? 'Ai đó');
             }
           }
         }
       }
-    } catch (e) {
-      debugPrint("Lỗi radar quét yêu cầu: $e");
-    }
+    } catch (e) { debugPrint("Lỗi radar: $e"); }
+  }
+
+  void _showNewRequestDialog(String senderName) {
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(children: [Icon(Icons.notifications_active, color: Colors.orange), SizedBox(width: 10), Text("Yêu Cầu Mới!")]),
+        content: Text("$senderName vừa gửi cho bạn một lời mời hẹn hò. Bạn có muốn xem ngay không?"),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("ĐỂ SAU", style: TextStyle(color: Colors.grey))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.lightBlue, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+            onPressed: () { Navigator.pop(ctx); setState(() => _currentIndex = 2); },
+            child: const Text("XEM NGAY", style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: _screens[_currentIndex],
-bottomNavigationBar: BottomNavigationBar(
+      bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
         onTap: (index) => setState(() => _currentIndex = index),
         type: BottomNavigationBarType.fixed,
         backgroundColor: Colors.white,
         selectedItemColor: Colors.lightBlue[600],
         unselectedItemColor: Colors.grey[400],
-        selectedFontSize: 12,
-        unselectedFontSize: 12,
-        elevation: 10,
+        selectedFontSize: 12, unselectedFontSize: 12, elevation: 10,
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.explore), label: "Khám phá"),
           BottomNavigationBarItem(icon: Icon(Icons.message), label: "Tin nhắn"),
           BottomNavigationBarItem(icon: Icon(Icons.event_available), label: "Lịch hẹn"),
           BottomNavigationBarItem(icon: Icon(Icons.person), label: "Hồ sơ"),
           BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet), label: "Ví"),
-          // 🚀 THÊM DÒNG NÀY ĐỂ HIỂN THỊ TAB SETTING
           BottomNavigationBarItem(icon: Icon(Icons.settings), label: "Cài đặt"), 
         ],
       ),
